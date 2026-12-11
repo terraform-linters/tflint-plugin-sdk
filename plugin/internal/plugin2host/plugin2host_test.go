@@ -373,6 +373,103 @@ resource "aws_instance" "foo" {
 	}
 }
 
+func TestGetResourceContent_undeclaredTypes(t *testing.T) {
+	file, diags := hclsyntax.ParseConfig([]byte(`
+resource "aws_instance" "foo" {
+  instance_type = "t2.micro"
+}`), "test.tf", hcl.InitialPos)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+
+	var listings, queries int
+	client := startTestGRPCServer(t, newMockServer(mockServerImpl{
+		getFiles: func() map[string][]byte {
+			return map[string][]byte{"test.tf": file.Bytes}
+		},
+		getModuleContent: func(schema *hclext.BodySchema, opts tflint.GetModuleContentOption) (*hclext.BodyContent, hcl.Diagnostics) {
+			if opts.Hint.ResourceType != "" {
+				queries++
+				return hclext.PartialContent(file.Body, schema)
+			}
+			listings++
+			if opts.ExpandMode != tflint.ExpandModeNone {
+				return &hclext.BodyContent{}, hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "resource types listed with expansion"}}
+			}
+			return hclext.PartialContent(file.Body, schema)
+		},
+		applyChanges: func(map[string][]byte) error { return nil },
+	}))
+
+	blocks := func(name string, opts *tflint.GetModuleContentOption) int {
+		content, err := client.GetResourceContent(name, &hclext.BodySchema{}, opts)
+		if err != nil {
+			t.Fatalf("failed to call GetResourceContent: %s", err)
+		}
+		return len(content.Blocks)
+	}
+	requireCalls := func(wantListings, wantQueries int) {
+		t.Helper()
+		if listings != wantListings || queries != wantQueries {
+			t.Fatalf("listings = %d, queries = %d, want %d and %d", listings, queries, wantListings, wantQueries)
+		}
+	}
+
+	if got := blocks("aws_s3_bucket", nil); got != 0 {
+		t.Fatalf("got %d blocks of aws_s3_bucket, want 0", got)
+	}
+	if got := blocks("aws_db_instance", nil); got != 0 {
+		t.Fatalf("got %d blocks of aws_db_instance, want 0", got)
+	}
+	requireCalls(1, 0)
+
+	if got := blocks("aws_instance", nil); got != 1 {
+		t.Fatalf("got %d blocks of aws_instance, want 1", got)
+	}
+	requireCalls(1, 1)
+
+	blocks("aws_s3_bucket", &tflint.GetModuleContentOption{ModuleCtx: tflint.RootModuleCtxType})
+	requireCalls(2, 1)
+
+	if err := client.ApplyChanges(); err != nil {
+		t.Fatalf("failed to call ApplyChanges: %s", err)
+	}
+	blocks("aws_s3_bucket", nil)
+	requireCalls(3, 1)
+}
+
+func TestGetResourceContent_resourceTypesNotListed(t *testing.T) {
+	file, diags := hclsyntax.ParseConfig([]byte(`
+resource "aws_instance" "foo" {
+  instance_type = "t2.micro"
+}`), "test.tf", hcl.InitialPos)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+
+	var listings, queries int
+	client := startTestGRPCServer(t, newMockServer(mockServerImpl{
+		getModuleContent: func(schema *hclext.BodySchema, opts tflint.GetModuleContentOption) (*hclext.BodyContent, hcl.Diagnostics) {
+			if opts.Hint.ResourceType == "" {
+				listings++
+				return &hclext.BodyContent{}, hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "listing is not supported"}}
+			}
+			queries++
+			return hclext.PartialContent(file.Body, schema)
+		},
+	}))
+
+	for _, name := range []string{"aws_instance", "aws_s3_bucket"} {
+		if _, err := client.GetResourceContent(name, &hclext.BodySchema{}, nil); err != nil {
+			t.Fatalf("failed to call GetResourceContent for %s: %s", name, err)
+		}
+	}
+
+	if listings != 1 || queries != 2 {
+		t.Fatalf("listings = %d, queries = %d, want 1 and 2", listings, queries)
+	}
+}
+
 func TestGetProviderContent(t *testing.T) {
 	// default error check helper
 	neverHappend := func(err error) bool { return err != nil }
