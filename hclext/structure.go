@@ -3,6 +3,7 @@ package hclext
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/hashicorp/hcl/v2"
 )
@@ -186,22 +187,33 @@ func (b *BodyContent) IsEmpty() bool {
 }
 
 // Copy returns a new BodyContent based on the original.
+// Nested blocks are copied recursively.
 func (b *BodyContent) Copy() *BodyContent {
+	if b == nil {
+		return nil
+	}
+
 	out := &BodyContent{
 		Attributes: Attributes{},
-		Blocks:     make(Blocks, len(b.Blocks)),
+		Blocks:     slices.Clone(b.Blocks),
 	}
 
 	for k, v := range b.Attributes {
 		out.Attributes[k] = v.Copy()
 	}
-	copy(out.Blocks, b.Blocks)
+	for i, block := range out.Blocks {
+		out.Blocks[i] = block.Copy()
+	}
 
 	return out
 }
 
 // WalkAttributes visits all attributes with the passed walker function.
 func (b *BodyContent) WalkAttributes(walker func(*Attribute) hcl.Diagnostics) hcl.Diagnostics {
+	if b == nil {
+		return nil
+	}
+
 	var diags hcl.Diagnostics
 	for _, attr := range b.Attributes {
 		walkDiags := walker(attr)
@@ -274,17 +286,12 @@ func (els Blocks) ByType() map[string]Blocks {
 
 // Copy returns a new Block based on the original.
 func (b *Block) Copy() *Block {
-	out := &Block{
+	return &Block{
 		Type:        b.Type,
-		Labels:      make([]string, len(b.Labels)),
+		Labels:      slices.Clone(b.Labels),
 		Body:        b.Body.Copy(),
 		DefRange:    b.DefRange,
 		TypeRange:   b.TypeRange,
-		LabelRanges: make([]hcl.Range, len(b.LabelRanges)),
+		LabelRanges: slices.Clone(b.LabelRanges),
 	}
-
-	copy(out.Labels, b.Labels)
-	copy(out.LabelRanges, b.LabelRanges)
-
-	return out
 }

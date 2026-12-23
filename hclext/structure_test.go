@@ -898,6 +898,48 @@ func TestCopy_BodyContent(t *testing.T) {
 	}
 }
 
+func TestCopy_BodyContent_nestedBlocks(t *testing.T) {
+	body := &BodyContent{
+		Blocks: Blocks{
+			{
+				Labels: []string{"foo"},
+				Body:   &BodyContent{Attributes: Attributes{"bar": {Name: "bar"}}},
+			},
+		},
+	}
+
+	copied := body.Copy()
+	copied.Blocks[0].Labels[0] = "changed"
+	copied.Blocks[0].Body.Attributes["bar"].Name = "changed"
+
+	if got := body.Blocks[0].Labels[0]; got != "foo" {
+		t.Errorf("original label was changed to %q", got)
+	}
+	if got := body.Blocks[0].Body.Attributes["bar"].Name; got != "bar" {
+		t.Errorf("original attribute was changed to %q", got)
+	}
+}
+
+func TestCopy_Block_nilBody(t *testing.T) {
+	block := &Block{Type: "foo"}
+
+	if diff := cmp.Diff(block.Copy(), block); diff != "" {
+		t.Error(diff)
+	}
+}
+
+func TestWalkAttributes_nilBody(t *testing.T) {
+	body := &BodyContent{Blocks: Blocks{{Type: "foo"}}}
+
+	diags := body.WalkAttributes(func(a *Attribute) hcl.Diagnostics {
+		t.Errorf("unexpected attribute: %s", a.Name)
+		return nil
+	})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+}
+
 func TestWalkAttributes(t *testing.T) {
 	body := &BodyContent{
 		Attributes: Attributes{
