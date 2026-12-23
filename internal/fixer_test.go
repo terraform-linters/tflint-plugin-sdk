@@ -1218,7 +1218,7 @@ block {
 			errCheck: neverHappend,
 		},
 		{
-			name: "remove block with traling comment",
+			name: "remove block with trailing comment",
 			source: `
 block {
   foo = 1
