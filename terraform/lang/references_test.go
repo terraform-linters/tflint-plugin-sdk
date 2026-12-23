@@ -105,6 +105,21 @@ func TestReferencesInExpr(t *testing.T) {
 				},
 			},
 		},
+		{
+			Name:  "skips invalid references",
+			Input: `"${var}_${each["key"]}_${var.foo}"`,
+			Want: []*addrs.Reference{
+				{
+					Subject: addrs.InputVariable{
+						Name: "foo",
+					},
+					SourceRange: hcl.Range{
+						Start: hcl.Pos{Line: 1, Column: 26, Byte: 25},
+						End:   hcl.Pos{Line: 1, Column: 33, Byte: 32},
+					},
+				},
+			},
+		},
 	}
 
 	for _, test := range tests {
