@@ -819,6 +819,24 @@ func TestContent_JustAttributes(t *testing.T) {
 	}
 }
 
+func TestContent_nilBody(t *testing.T) {
+	var typedNil *hclsyntax.Body
+
+	for name, body := range map[string]hcl.Body{"nil": nil, "typed nil": typedNil} {
+		t.Run(name, func(t *testing.T) {
+			got, diags := Content(body, &BodySchema{})
+			if diags.HasErrors() || !got.IsEmpty() {
+				t.Errorf("Content: got %#v, diags %s", got, diags)
+			}
+
+			got, diags = PartialContent(body, &BodySchema{})
+			if diags.HasErrors() || !got.IsEmpty() {
+				t.Errorf("PartialContent: got %#v, diags %s", got, diags)
+			}
+		})
+	}
+}
+
 func Test_IsEmpty(t *testing.T) {
 	tests := []struct {
 		name string
