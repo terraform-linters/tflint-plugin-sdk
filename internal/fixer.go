@@ -549,6 +549,13 @@ func (f *Fixer) RangeTo(to string, filename string, start hcl.Pos) hcl.Range {
 	}
 }
 
+// Source returns the current content of the file, without changes that are not applied yet.
+// Note this API is not intended to be used by plugins.
+func (f *Fixer) Source(filename string) ([]byte, bool) {
+	source, exists := f.sources[filename]
+	return source, exists
+}
+
 // Changes returns the changes made by the fixer.
 // Note this API is not intended to be used by plugins.
 func (f *Fixer) Changes() map[string][]byte {
