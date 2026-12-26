@@ -190,7 +190,7 @@ func decodeBlockToValue(block *Block, ctx *hcl.EvalContext, v reflect.Value) hcl
 		return append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  fmt.Sprintf("Missing label for %s", block.Type),
-			Detail:   fmt.Sprintf("All %s blocks must be have %d labels (%s).", block.Type, len(blockTags.Labels), strings.Join(expectedLabels, ", ")),
+			Detail:   fmt.Sprintf("All %s blocks must have %d labels (%s).", block.Type, len(blockTags.Labels), strings.Join(expectedLabels, ", ")),
 			Subject:  &block.DefRange,
 		})
 	}
