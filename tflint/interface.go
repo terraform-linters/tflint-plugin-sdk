@@ -115,10 +115,12 @@ type Runner interface {
 	// GetFile returns the hcl.File object.
 	// This is low level API for accessing information such as comments and syntax.
 	// When accessing resources, expressions, etc, it is recommended to use high-level APIs.
+	// The file may be shared with other rules. Treat it and its syntax tree as read-only.
 	GetFile(filename string) (*hcl.File, error)
 
 	// GetFiles returns a map[string]hcl.File object, where the key is the file name.
 	// This is low level API for accessing information such as comments and syntax.
+	// The files may be shared with other rules. Treat them and their syntax trees as read-only.
 	GetFiles() (map[string]*hcl.File, error)
 
 	// WalkExpressions traverses expressions in all files by the passed walker.
@@ -141,6 +143,8 @@ type Runner interface {
 	// In the JSON syntax, only an expression of an attribute seen from the top
 	// level of the file is passed. In other words, it doesn't traverse expressions
 	// recursively. This is a limitation of JSON syntax.
+	//
+	// The expressions may be shared with other rules. The walker must not modify them.
 	WalkExpressions(walker ExprWalker) hcl.Diagnostics
 
 	// DecodeRuleConfig fetches the rule's configuration and reflects the result in the 2nd argument.
