@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -33,6 +34,11 @@ type GRPCClient struct {
 	Client     proto.RunnerClient
 	Fixer      *internal.Fixer
 	FixEnabled bool
+
+	resourceTypesMu sync.Mutex
+	// resourceTypes holds the resource types declared in each module context, or nil for a
+	// context whose types could not be listed. ApplyChanges forgets them.
+	resourceTypes map[tflint.ModuleCtxType]map[string]bool
 }
 
 var _ tflint.Runner = &GRPCClient{}
@@ -66,6 +72,10 @@ func (c *GRPCClient) GetResourceContent(name string, inner *hclext.BodySchema, o
 	if opts == nil {
 		opts = &tflint.GetModuleContentOption{}
 	}
+	// The host has no blocks for a type that the module does not declare either.
+	if declared, known := c.declaresResourceType(opts.ModuleCtx, name); known && !declared {
+		return &hclext.BodyContent{Blocks: []*hclext.Block{}}, nil
+	}
 	opts.Hint.ResourceType = name
 
 	body, err := c.GetModuleContent(&hclext.BodySchema{
@@ -87,6 +97,40 @@ func (c *GRPCClient) GetResourceContent(name string, inner *hclext.BodySchema, o
 	}
 
 	return content, nil
+}
+
+// declaresResourceType reports whether the module declares a resource of the given type.
+// known is false if the declared types could not be listed.
+func (c *GRPCClient) declaresResourceType(moduleCtx tflint.ModuleCtxType, name string) (declared bool, known bool) {
+	c.resourceTypesMu.Lock()
+	defer c.resourceTypesMu.Unlock()
+
+	types, listed := c.resourceTypes[moduleCtx]
+	if !listed {
+		// Unexpanded, so that no expression is evaluated and every declared resource is listed.
+		body, err := c.GetModuleContent(&hclext.BodySchema{
+			Blocks: []hclext.BlockSchema{
+				{Type: "resource", LabelNames: []string{"type", "name"}, Body: &hclext.BodySchema{}},
+			},
+		}, &tflint.GetModuleContentOption{ModuleCtx: moduleCtx, ExpandMode: tflint.ExpandModeNone})
+		if err == nil {
+			types = map[string]bool{}
+			for _, resource := range body.Blocks {
+				types[resource.Labels[0]] = true
+			}
+		} else {
+			logger.Debug("failed to list the declared resource types", "error", err)
+		}
+		if c.resourceTypes == nil {
+			c.resourceTypes = map[tflint.ModuleCtxType]map[string]bool{}
+		}
+		c.resourceTypes[moduleCtx] = types
+	}
+
+	if types == nil {
+		return false, false
+	}
+	return types[name], true
 }
 
 // GetProviderContent gets the contents of providers based on the schema.
@@ -539,6 +583,10 @@ func (c *GRPCClient) ApplyChanges() error {
 		return fromproto.Error(err)
 	}
 	c.Fixer.ApplyChanges()
+
+	c.resourceTypesMu.Lock()
+	c.resourceTypes = nil
+	c.resourceTypesMu.Unlock()
 	return nil
 }
 
