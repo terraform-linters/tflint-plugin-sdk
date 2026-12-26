@@ -2952,3 +2952,103 @@ func TestEnsureNoError(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluateExpr_source(t *testing.T) {
+	var requested []string
+	client := startTestGRPCServer(t, newMockServer(mockServerImpl{
+		getFiles: func() map[string][]byte {
+			return map[string][]byte{"main.tf": []byte(`foo = var.before`)}
+		},
+		getFile: func(name string) (*hcl.File, error) {
+			requested = append(requested, name)
+			return &hcl.File{Bytes: []byte(`foo = var.other`)}, nil
+		},
+		evaluateExpr: func(expr hcl.Expression, _ tflint.EvaluateExprOption) (cty.Value, error) {
+			return cty.StringVal(expr.Variables()[0].RootName() + "." + expr.Variables()[0][1].(hcl.TraverseAttr).Name), nil
+		},
+		applyChanges: func(map[string][]byte) error { return nil },
+	}))
+
+	evaluate := func(filename string, src string) string {
+		t.Helper()
+		// Only the range matters. The source is what the client holds or gets from the host.
+		expr, diags := hclext.ParseExpression([]byte(src), filename, hcl.Pos{Line: 1, Column: 7, Byte: 6})
+		if diags.HasErrors() {
+			t.Fatal(diags)
+		}
+		var got string
+		if err := client.EvaluateExpr(expr, &got, nil); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := evaluate("main.tf", "var.before"); got != "var.before" {
+		t.Errorf("got %s, want var.before", got)
+	}
+
+	replaced := hcl.Range{Filename: "main.tf", Start: hcl.Pos{Byte: 10}, End: hcl.Pos{Byte: 16}}
+	if err := client.Fixer.ReplaceText(replaced, "after"); err != nil {
+		t.Fatal(err)
+	}
+	if got := evaluate("main.tf", "var.before"); got != "var.before" {
+		t.Errorf("got %s before the change is applied, want var.before", got)
+	}
+	if err := client.ApplyChanges(); err != nil {
+		t.Fatal(err)
+	}
+	if got := evaluate("main.tf", "var.after"); got != "var.after" {
+		t.Errorf("got %s after the change is applied, want var.after", got)
+	}
+	if len(requested) != 0 {
+		t.Errorf("requested %v from the host, want no files", requested)
+	}
+
+	if got := evaluate("../main.tf", "var.other"); got != "var.other" {
+		t.Errorf("got %s, want var.other", got)
+	}
+	if diff := cmp.Diff([]string{"../main.tf"}, requested); diff != "" {
+		t.Errorf("requested files: %s", diff)
+	}
+}
+
+func TestGetFiles_afterApplyChanges(t *testing.T) {
+	files := map[string][]byte{"main.tf": []byte(`foo = "before"`)}
+	client := startTestGRPCServer(t, newMockServer(mockServerImpl{
+		getFiles: func() map[string][]byte { return files },
+		applyChanges: func(changes map[string][]byte) error {
+			files = changes
+			return nil
+		},
+	}))
+
+	value := func() string {
+		t.Helper()
+		got, err := client.GetFiles()
+		if err != nil {
+			t.Fatal(err)
+		}
+		val, diags := got["main.tf"].Body.(*hclsyntax.Body).Attributes["foo"].Expr.Value(nil)
+		if diags.HasErrors() {
+			t.Fatal(diags)
+		}
+		// The caller may change its map.
+		delete(got, "main.tf")
+		return val.AsString()
+	}
+
+	for range 2 {
+		if got := value(); got != "before" {
+			t.Errorf("got %s, want before", got)
+		}
+	}
+	if err := client.Fixer.ReplaceText(hcl.Range{Filename: "main.tf", Start: hcl.Pos{Byte: 7}, End: hcl.Pos{Byte: 13}}, "after"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.ApplyChanges(); err != nil {
+		t.Fatal(err)
+	}
+	if got := value(); got != "after" {
+		t.Errorf("got %s, want after", got)
+	}
+}

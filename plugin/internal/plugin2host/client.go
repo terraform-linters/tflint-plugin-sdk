@@ -5,6 +5,7 @@ import (
 	stdjson "encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"strings"
@@ -34,6 +35,10 @@ type GRPCClient struct {
 	Client     proto.RunnerClient
 	Fixer      *internal.Fixer
 	FixEnabled bool
+
+	filesMu sync.Mutex
+	// files holds the parsed files of the module. ApplyChanges forgets them.
+	files map[string]*hcl.File
 
 	resourceTypesMu sync.Mutex
 	// resourceTypes holds the resource types declared in each module context, or nil for a
@@ -206,6 +211,12 @@ func (c *GRPCClient) GetFile(file string) (*hcl.File, error) {
 
 // GetFiles returns bytes of hcl.File in the self module context.
 func (c *GRPCClient) GetFiles() (map[string]*hcl.File, error) {
+	c.filesMu.Lock()
+	defer c.filesMu.Unlock()
+	if c.files != nil {
+		return maps.Clone(c.files), nil
+	}
+
 	resp, err := c.Client.GetFiles(context.Background(), &proto.GetFiles_Request{})
 	if err != nil {
 		return nil, fromproto.Error(err)
@@ -229,7 +240,8 @@ func (c *GRPCClient) GetFiles() (map[string]*hcl.File, error) {
 	if diags.HasErrors() {
 		return files, diags
 	}
-	return files, nil
+	c.files = files
+	return maps.Clone(files), nil
 }
 
 type nativeWalker struct {
@@ -479,15 +491,20 @@ func (c *GRPCClient) evaluateExpr(expr hcl.Expression, target interface{}, opts 
 		return err
 	}
 
-	file, err := c.Client.GetFile(context.Background(), &proto.GetFile_Request{Name: expr.Range().Filename})
-	if err != nil {
-		return fromproto.Error(err)
+	// The fixer already has the files of the module. Only an expression from another module needs the host.
+	source, exists := c.Fixer.Source(expr.Range().Filename)
+	if !exists {
+		resp, err := c.Client.GetFile(context.Background(), &proto.GetFile_Request{Name: expr.Range().Filename})
+		if err != nil {
+			return fromproto.Error(err)
+		}
+		source = resp.File
 	}
 
 	resp, err := c.Client.EvaluateExpr(
 		context.Background(),
 		&proto.EvaluateExpr_Request{
-			Expression: toproto.Expression(expr, file.File),
+			Expression: toproto.Expression(expr, source),
 			Option:     &proto.EvaluateExpr_Option{Type: tyby, ModuleCtx: toproto.ModuleCtxType(opts.ModuleCtx)},
 		},
 	)
@@ -584,6 +601,9 @@ func (c *GRPCClient) ApplyChanges() error {
 	}
 	c.Fixer.ApplyChanges()
 
+	c.filesMu.Lock()
+	c.files = nil
+	c.filesMu.Unlock()
 	c.resourceTypesMu.Lock()
 	c.resourceTypes = nil
 	c.resourceTypesMu.Unlock()
