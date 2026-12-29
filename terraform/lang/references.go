@@ -29,7 +29,8 @@ func References(traversals []hcl.Traversal) ([]*addrs.Reference, hcl.Diagnostics
 	for _, traversal := range traversals {
 		ref, refDiags := addrs.ParseRef(traversal)
 		diags = diags.Extend(refDiags)
-		if ref == nil {
+		// ParseRef can return an invalid reference along with errors.
+		if ref == nil || refDiags.HasErrors() {
 			continue
 		}
 		refs = append(refs, ref)
