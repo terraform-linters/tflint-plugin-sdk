@@ -53,6 +53,7 @@ const (
 func (s *tokenScanner) seek(to hcl.Pos, match tokenPos) error {
 	switch {
 	case s.tokenPos(match).Byte == to.Byte:
+		s.pos = to
 		return nil
 	case to.Byte < s.tokenPos(match).Byte:
 		for s.scanBackward() {

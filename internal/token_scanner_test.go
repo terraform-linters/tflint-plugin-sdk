@@ -30,6 +30,18 @@ func TestSeek(t *testing.T) {
 			},
 		},
 		{
+			name:   "seek to the end of the current token",
+			source: `foo = 1`,
+			seek: func(s *tokenScanner) error {
+				return s.seek(hcl.Pos{Line: 1, Column: 4, Byte: 3}, tokenEnd)
+			},
+			wantPos: hcl.Pos{Line: 1, Column: 4, Byte: 3},
+			wantToken: hclsyntax.Token{
+				Type:  hclsyntax.TokenIdent,
+				Bytes: []byte("foo"),
+			},
+		},
+		{
 			name:   "seek to forward with tokenStart",
 			source: `foo = 1`,
 			seek: func(s *tokenScanner) error {
