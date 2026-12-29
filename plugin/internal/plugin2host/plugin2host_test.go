@@ -2687,7 +2687,7 @@ func TestEmitIssueWithFix(t *testing.T) {
 			Changes:  map[string]string{},
 		},
 		{
-			Name: "fix is disbaled",
+			Name: "fix is disabled",
 			Args: func() (tflint.Rule, string, hcl.Range, func(tflint.Fixer) error) {
 				return &Rule{},
 					"this is test",

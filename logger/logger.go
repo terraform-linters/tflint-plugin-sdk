@@ -10,7 +10,7 @@ import (
 // So the output line will be the caller of this package.
 var internalLogger hclog.Logger
 
-// logger is inteded to be called directly.
+// logger is intended to be called directly.
 // It is mainly assumed to be used by go-plugin.
 var logger hclog.Logger
 

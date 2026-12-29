@@ -36,8 +36,8 @@ const (
 	tokenEnd
 )
 
-// seek moves the currnet position to the given position.
-// The destination token is determined by the given match condtion.
+// seek moves the current position to the given position.
+// The destination token is determined by the given match condition.
 //
 // match tokenStart:
 //

@@ -34,7 +34,7 @@ type Block struct {
 }
 
 // Attributes is a set of attributes keyed by their names.
-// Please note that this is not strictly. Since hclext.BodyContent is the body from multiple files,
+// Please note that this is not strict. Since hclext.BodyContent is the body from multiple files,
 // top-level attributes can have the same name (it is not possible to specify the same name within a block).
 // This exception is not considered here, as Terraform syntax does not allow top-level attributes.
 type Attributes map[string]*Attribute
